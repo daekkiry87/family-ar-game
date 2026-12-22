@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0d1628">
+<title>우리집 AR 게임</title>
+<style>
+:root {
+  --bg-deep: #0d1628;
+  --bg-mid: #182a4a;
+  --gold: #ffd43b;
+  --gold-deep: #f59f00;
+  --teal: #12b886;
+  --violet: #845ef7;
+  --card: rgba(255, 255, 255, 0.08);
+  --card-border: rgba(255, 255, 255, 0.16);
+  --text: #f4f7fb;
+  --text-soft: rgba(244, 247, 251, 0.72);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  color: var(--text);
+  background:
+    radial-gradient(120% 80% at 50% 0%, #233a63 0%, var(--bg-mid) 35%, var(--bg-deep) 75%);
+  background-attachment: fixed;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: calc(var(--safe-top) + 22px) 18px calc(var(--safe-bottom) + 26px);
+}
+
+.wrap {
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.badge {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(255, 212, 59, 0.14);
+  border: 1px solid rgba(255, 212, 59, 0.35);
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+h1 {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: clamp(26px, 7.5vw, 34px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+}
+
+.sub {
+  margin: -8px 0 6px;
+  text-align: center;
+  color: var(--text-soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.card {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  background: var(--card);
+  border: 1.5px solid var(--card-border);
+  border-radius: 22px;
+  padding: 18px 18px 16px;
+  min-height: 148px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.card:active {
+  transform: scale(0.975);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.card::after {
+  content: "→";
+  position: absolute;
+  right: 18px;
+  top: 18px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.card.treasure {
+  border-color: rgba(255, 212, 59, 0.45);
+  background: linear-gradient(135deg, rgba(255, 212, 59, 0.16), rgba(255, 255, 255, 0.05));
+}
+
+.card.monster {
+  border-color: rgba(132, 94, 247, 0.55);
+  background: linear-gradient(135deg, rgba(132, 94, 247, 0.22), rgba(18, 184, 134, 0.10));
+}
+
+.card-title {
+  font-size: clamp(20px, 5.6vw, 24px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  margin: 0 30px 8px 0;
+  line-height: 1.3;
+}
+
+.card-desc {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-soft);
+  margin: 0 0 12px;
+}
+
+.modes {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mode-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.pill {
+  flex: none;
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.pill.jua {
+  background: rgba(18, 184, 134, 0.22);
+  color: #63e6be;
+  border: 1px solid rgba(18, 184, 134, 0.45);
+}
+
+.pill.doha {
+  background: rgba(255, 107, 107, 0.18);
+  color: #ffa8a8;
+  border: 1px solid rgba(255, 107, 107, 0.45);
+}
+
+.note {
+  margin: 6px 4px 0;
+  text-align: center;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.note strong {
+  color: var(--gold);
+  font-weight: 700;
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <span class="badge">📱 실시간 카메라 WEB AR</span>
+  <h1>우리집 AR 게임</h1>
+  <p class="sub">집 안을 카메라로 비추고 놀아 보세요!</p>
+
+  <a class="card treasure" href="./treasure.html">
+    <h2 class="card-title">✨ 방 안 보물찾기 AR</h2>
+    <p class="card-desc">카메라로 집 안을 비추고 빙글빙글 돌려 숨겨진 보물을 톡! 눌러 찾아요.</p>
+    <div class="modes">
+      <div class="mode-row"><span class="pill jua">주원 모드</span><span>보물 3개 · 시간제한 없음</span></div>
+      <div class="mode-row"><span class="pill doha">도하 모드</span><span>보물 5개 · 60초 도전!</span></div>
+    </div>
+  </a>
+
+  <a class="card monster" href="./monster.html">
+    <h2 class="card-title">⚡ 우리집 몬스터 AR</h2>
+    <p class="card-desc">폰을 좌우·위아래로 돌리면 숨어 있는 몬스터가 나타나요. 공을 던져 잡아요!</p>
+    <div class="modes">
+      <div class="mode-row"><span class="pill jua">주원 모드</span><span>몬스터를 톡! 누르면 잡혀요</span></div>
+      <div class="mode-row"><span class="pill doha">도하 모드</span><span>움직이는 몬스터를 타이밍 맞춰 잡아요</span></div>
+    </div>
+  </a>
+
+  <p class="note">카메라가 안 켜지면 게임 안의 <strong>“사진/기본 배경”</strong> 버튼으로도 똑같이 즐길 수 있어요.<br>안드로이드 크롬에서 열어 주세요.</p>
+</main>
+</body>
+</html>

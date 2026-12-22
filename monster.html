@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>우리집 몬스터 AR</title>
+<style>
+:root {
+  --ink: #1a2433;
+  --ink-soft: #4a596e;
+  --surface: rgba(255, 255, 255, 0.92);
+  --accent-red: #ff3b4f;
+  --accent-yellow: #ffd43b;
+  --accent-green: #2bc46b;
+  --accent-blue: #3b9eff;
+  --shadow: 0 8px 24px rgba(15, 30, 50, 0.24);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+  color: var(--ink);
+  background: #0d1522;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Live camera feed */
+#cameraVideo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  background: #0d1522;
+  display: none;
+}
+#cameraVideo.active {
+  display: block;
+}
+#cameraVideo.mirror {
+  transform: scaleX(-1);
+}
+
+/* Fallback / static backgrounds */
+.bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  transition: opacity 0.3s ease;
+}
+.bg-layer.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.bg-meadow {
+  background:
+    radial-gradient(circle at 80% 18%, rgba(255, 244, 179, 0.95) 0 42px, rgba(255, 244, 179, 0.25) 62px, transparent 105px),
+    linear-gradient(180deg, #4db8ff 0%, #9ee0ff 52%, #76d468 52.5%, #3eb155 100%);
+}
+.bg-night {
+  background:
+    radial-gradient(circle at 18% 18%, #fff 0 1.5px, transparent 2px),
+    radial-gradient(circle at 42% 10%, #fff 0 2px, transparent 2.5px),
+    radial-gradient(circle at 72% 24%, #fff 0 1.5px, transparent 2px),
+    radial-gradient(circle at 86% 12%, #ffe89e 0 2px, transparent 3px),
+    linear-gradient(180deg, #131c44 0%, #243475 56%, #1f4d4b 56.5%, #112f38 100%);
+}
+.bg-photo {
+  background-color: #111;
+}
+
+/* Subtle vignette for legibility */
+.vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(circle at center, transparent 48%, rgba(0,0,0,0.34) 100%);
+}
+
+/* AR viewfinder corners */
+.vf-corners {
+  position: absolute;
+  inset: 14px;
+  z-index: 2;
+  pointer-events: none;
+}
+.vf-corners span {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border: 3px solid rgba(255,255,255,0.72);
+}
+.vf-tl { top: 0; left: 0; border-right: 0 !important; border-bottom: 0 !important; border-top-left-radius: 10px; }
+.vf-tr { top: 0; right: 0; border-left: 0 !important; border-bottom: 0 !important; border-top-right-radius: 10px; }
+.vf-bl { bottom: 0; left: 0; border-right: 0 !important; border-top: 0 !important; border-bottom-left-radius: 10px; }
+.vf-br { bottom: 0; right: 0; border-left: 0 !important; border-top: 0 !important; border-bottom-right-radius: 10px; }
+
+/* Radar reticle */
+.reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  transform: translate(-50%, -50%);
+  border: 2px dashed rgba(255,255,255,0.45);
+  border-radius: 50%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Start / Camera permission overlay */
+.start-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: linear-gradient(160deg, #1b345c 0%, #0e1c36 60%, #163a47 100%);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 22px;
+  text-align: center;
+  gap: 16px;
+}
+.start-overlay.hidden {
+  display: none;
+}
+.start-badge {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 212, 59, 0.2);
+  color: #ffd43b;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.start-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.start-desc {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: rgba(255,255,255,0.86);
+  max-width: 340px;
+}
+.start-btn {
+  width: 100%;
+  max-width: 280px;
+  border: 0;
+  border-radius: 18px;
+  padding: 16px 20px;
+  font-size: 18px;
+  font-weight: 800;
+  cursor: pointer;
+  background: #ff3b4f;
+  color: #fff;
+  box-shadow: 0 6px 0 #c12032, 0 12px 28px rgba(0,0,0,0.3);
+}
+.start-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 3px 0 #c12032;
+}
+.start-btn.secondary {
+  background: rgba(255,255,255,0.14);
+  color: #fff;
+  box-shadow: none;
+  font-size: 15px;
+  padding: 12px 16px;
+}
+.start-note {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(255,255,255,0.68);
+  max-width: 340px;
+}
+.start-error {
+  display: none;
+  background: rgba(255, 59, 79, 0.2);
+  border: 1px solid rgba(255, 110, 125, 0.55);
+  color: #ffd8dc;
+  font-size: 13px;
+  line-height: 1.45;
+  padding: 10px 14px;
+  border-radius: 12px;
+  max-width: 330px;
+}
+.start-error.show {
+  display: block;
+}
+
+/* Top HUD */
+.hud-top {
+  position: relative;
+  z-index: 10;
+  padding: calc(var(--safe-top) + 12px) 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+}
+.hud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.score-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 7px 14px;
+  box-shadow: var(--shadow);
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--ink);
+  min-height: 42px;
+}
+.score-num {
+  color: var(--accent-red);
+  font-size: 20px;
+}
+.ar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 25, 42, 0.65);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 999px;
+  backdrop-filter: blur(4px);
+}
+.ar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #adb5bd;
+}
+.ar-dot.live {
+  background: #2bc46b;
+  box-shadow: 0 0 8px #2bc46b;
+}
+.dex-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: var(--accent-yellow);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 15px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  box-shadow: 0 4px 0 #d9a400, var(--shadow);
+  cursor: pointer;
+  min-height: 42px;
+}
+.dex-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #d9a400;
+}
+
+.mode-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.mode-strip::-webkit-scrollbar { display: none; }
+
+.chip-btn {
+  flex: 0 0 auto;
+  border: 0;
+  background: rgba(255,255,255,0.88);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  min-height: 36px;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.16);
+  cursor: pointer;
+}
+.chip-btn.active {
+  background: var(--ink);
+  color: #fff;
+}
+.photo-label {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  background: #fff;
+  color: #164f9c;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  min-height: 36px;
+  box-shadow: 0 3px 12px rgba(0,0,0,0.16);
+  cursor: pointer;
+  border: 2px solid #3b9eff;
+}
+#photoInput { display: none; }
+
+/* Playfield */
+.playfield {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  min-height: 0;
+}
+
+.monster-wrap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  will-change: transform, left, top;
+  z-index: 6;
+}
+.monster-body {
+  position: relative;
+  animation: bob 2.2s ease-in-out infinite;
+  filter: drop-shadow(0 14px 16px rgba(0,0,0,0.34));
+  transition: transform 0.16s ease, opacity 0.2s ease;
+}
+.monster-wrap:active .monster-body {
+  transform: scale(0.9);
+}
+.monster-wrap.catching .monster-body {
+  transform: scale(0.05) rotate(360deg);
+  opacity: 0;
+  transition: transform 0.35s ease-in, opacity 0.3s ease-in;
+}
+.monster-shadow {
+  width: 68%;
+  height: 16px;
+  margin-top: -10px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.28);
+  filter: blur(2px);
+}
+.monster-tag {
+  margin-top: 6px;
+  background: rgba(255,255,255,0.94);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 15px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.22);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rarity-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.r-common { background: #2bc46b; }
+.r-rare { background: #3b9eff; }
+.r-epic { background: #9b51e0; }
+.r-legend { background: #f59f00; box-shadow: 0 0 8px #ffd43b; }
+
+/* Directional indicator when monster is off-screen */
+.dir-indicator {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 15;
+  background: rgba(255, 212, 59, 0.95);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  padding: 10px 14px;
+  border-radius: 999px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.28);
+  display: none;
+  pointer-events: none;
+}
+.dir-indicator.left { left: 14px; }
+.dir-indicator.right { right: 14px; }
+.dir-indicator.show { display: block; }
+
+@keyframes bob {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-12px) rotate(1.5deg); }
+}
+
+@keyframes sparklePop {
+  0% { transform: translate(-50%, -50%) scale(0.3); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.1); opacity: 0; }
+}
+.particle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 20;
+  animation: sparklePop 0.72s ease-out forwards;
+}
+
+.flying-ball {
+  position: fixed;
+  width: 56px;
+  height: 56px;
+  z-index: 30;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+/* Toast */
+.toast {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.7);
+  z-index: 40;
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--ink);
+  padding: 20px 26px;
+  border-radius: 26px;
+  box-shadow: 0 18px 46px rgba(0,0,0,0.32);
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
+  min-width: 220px;
+}
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.toast-title {
+  font-size: 25px;
+  font-weight: 800;
+  color: var(--accent-red);
+  margin: 4px 0;
+}
+.toast-sub {
+  font-size: 14px;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+/* Bottom dock */
+.hud-bottom {
+  position: relative;
+  z-index: 10;
+  padding: 6px 16px calc(var(--safe-bottom) + 16px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.hint-text {
+  background: rgba(15, 24, 40, 0.72);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 999px;
+  backdrop-filter: blur(4px);
+}
+.ball-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  max-width: 420px;
+}
+.side-action {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 12px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+}
+.side-action:active { transform: scale(0.92); }
+.throw-btn {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  border: 5px solid var(--ink);
+  background: linear-gradient(180deg, #ff3b4f 0 46%, var(--ink) 46% 54%, #ffffff 54% 100%);
+  position: relative;
+  box-shadow: 0 8px 0 rgba(20, 30, 48, 0.35), 0 14px 28px rgba(0,0,0,0.34);
+  cursor: pointer;
+  padding: 0;
+}
+.throw-btn::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  background: #fff;
+  border: 5px solid var(--ink);
+  border-radius: 50%;
+}
+.throw-btn:active { transform: scale(0.9) translateY(4px); }
+
+/* Dex Modal */
+.dex-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 36, 0.58);
+  z-index: 70;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+}
+.dex-backdrop.open { display: flex; }
+.dex-sheet {
+  width: 100%;
+  max-width: 680px;
+  max-height: 84vh;
+  background: #f5f9ff;
+  border-top-left-radius: 26px;
+  border-top-right-radius: 26px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: calc(var(--safe-bottom) + 10px);
+}
+.dex-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 12px;
+  background: #fff;
+  border-bottom: 1px solid #e4ebf5;
+}
+.dex-head h2 { margin: 0; font-size: 20px; font-weight: 800; }
+.close-btn {
+  border: 0;
+  background: #edf2f8;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.dex-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px 18px;
+  overflow-y: auto;
+}
+@media (min-width: 560px) {
+  .dex-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.dex-card {
+  background: #fff;
+  border-radius: 18px;
+  padding: 12px 10px;
+  text-align: center;
+  box-shadow: 0 3px 12px rgba(20, 40, 80, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.dex-card.locked svg { filter: brightness(0) opacity(0.18); }
+.dex-name { font-weight: 800; font-size: 15px; }
+.dex-meta { font-size: 12px; color: var(--ink-soft); font-weight: 600; }
+.dex-footer {
+  padding: 8px 16px 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid #e4ebf5;
+  background: #fff;
+}
+.reset-btn {
+  border: 0;
+  background: #ffe8eb;
+  color: #c92a3b;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.reset-btn.confirming {
+  background: #e03131;
+  color: #fff;
+}
+</style>
+</head>
+<body>
+
+<!-- Start Overlay -->
+<div id="startOverlay" class="start-overlay">
+  <span class="start-badge">실시간 카메라 WEB AR</span>
+  <h1 class="start-title">우리집 몬스터 AR</h1>
+  <p class="start-desc">카메라를 켜고 집 안을 비춰 보세요! 폰을 좌우·위아래로 돌리면 숨어 있는 몬스터가 나타나요.</p>
+  <button id="startCameraBtn" class="start-btn" type="button">카메라 켜고 시작하기</button>
+  <button id="startFallbackBtn" class="start-btn secondary" type="button">사진/기본 배경으로 먼저 놀기</button>
+  <div id="startError" class="start-error"></div>
+  <p class="start-note">
+    안드로이드 크롬에서 카메라가 켜지려면 보안 주소(HTTPS) 또는 로컬 서버에서 열어야 해요. 파일로 바로 열어 카메라가 안 켜지면 "사진/기본 배경"이나 "우리집 사진"으로 바로 즐길 수 있어요.
+  </p>
+</div>
+
+<div class="stage">
+  <video id="cameraVideo" autoplay playsinline muted></video>
+  <div id="bgLayer" class="bg-layer bg-meadow"></div>
+  <div class="vignette"></div>
+  <div class="reticle"></div>
+  <div class="vf-corners">
+    <span class="vf-tl"></span><span class="vf-tr"></span>
+    <span class="vf-bl"></span><span class="vf-br"></span>
+  </div>
+
+  <!-- Top HUD -->
+  <div class="hud-top">
+    <div class="hud-row">
+      <div class="score-pill">
+        <span>잡은 수</span>
+        <span id="totalCaught" class="score-num">0</span>
+        <span id="dexProgress" style="font-size:13px;color:#4a596e;">(0/8)</span>
+      </div>
+      <div class="ar-status">
+        <span id="arDot" class="ar-dot"></span>
+        <span id="arStatusText">대기</span>
+      </div>
+      <button id="openDexBtn" class="dex-btn" type="button">도감</button>
+    </div>
+
+    <div class="mode-strip">
+      <button id="modeEasy" class="chip-btn active" type="button">주원 모드</button>
+      <button id="modeHard" class="chip-btn" type="button">도하 모드</button>
+      <button id="camToggleBtn" class="chip-btn" type="button">카메라 켜기</button>
+      <button id="flipCamBtn" class="chip-btn" type="button">전/후 전환</button>
+      <button id="recenterBtn" class="chip-btn" type="button">앞으로 불러오기</button>
+      <label class="photo-label" for="photoInput">우리집 사진</label>
+      <input id="photoInput" type="file" accept="image/*" capture="environment">
+    </div>
+  </div>
+
+  <!-- Playfield -->
+  <div id="playfield" class="playfield">
+    <div id="monsterWrap" class="monster-wrap">
+      <div id="monsterBody" class="monster-body"></div>
+      <div class="monster-shadow"></div>
+      <div class="monster-tag">
+        <span id="rarityDot" class="rarity-dot r-common"></span>
+        <span id="monsterName">피카볼</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="dirLeft" class="dir-indicator left">← 여기 있어요!</div>
+  <div id="dirRight" class="dir-indicator right">여기 있어요! →</div>
+
+  <!-- Bottom Dock -->
+  <div class="hud-bottom">
+    <div id="hintText" class="hint-text">폰을 움직여 몬스터를 찾고 공을 던져 잡아요!</div>
+    <div class="ball-dock">
+      <button id="nextBtn" class="side-action" type="button">다른<br>친구</button>
+      <button id="throwBtn" class="throw-btn" type="button" aria-label="몬스터볼 던지기"></button>
+      <button id="soundBtn" class="side-action" type="button">소리<br>켜짐</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast">
+  <div id="toastEmoji" style="font-size:26px;font-weight:800;color:#f59f00;">NICE!</div>
+  <div id="toastTitle" class="toast-title">잡았다!</div>
+  <div id="toastSub" class="toast-sub">피카볼을 도감에 담았어요</div>
+</div>
+
+<div id="dexBackdrop" class="dex-backdrop">
+  <div class="dex-sheet">
+    <div class="dex-head">
+      <h2>우리집 몬스터 AR 도감</h2>
+      <button id="closeDexBtn" class="close-btn" type="button">닫기</button>
+    </div>
+    <div id="dexGrid" class="dex-grid"></div>
+    <div class="dex-footer">
+      <span id="dexSummary" style="font-size:13px;color:#4a596e;font-weight:700;">8종 중 0종 발견!</span>
+      <button id="resetBtn" class="reset-btn" type="button">기록 초기화</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const MONSTERS = [
+    {
+      id: "01", name: "피카볼", type: "번개", rarity: "common", rLabel: "흔함", color: "#ffd43b", weight: 22,
+      svg: `<svg viewBox="0 0 120 120" width="136" height="136">
+        <path d="M26 42 L14 8 L44 30 Z" fill="#ffd43b" stroke="#1a2433" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M14 8 L26 22 L19 25 Z" fill="#1a2433"/>
+        <path d="M94 42 L106 8 L76 30 Z" fill="#ffd43b" stroke="#1a2433" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M106 8 L94 22 L101 25 Z" fill="#1a2433"/>
+        <circle cx="60" cy="68" r="40" fill="#ffd43b" stroke="#1a2433" stroke-width="5"/>
+        <circle cx="38" cy="76" r="9" fill="#ff5b6e"/>
+        <circle cx="82" cy="76" r="9" fill="#ff5b6e"/>
+        <circle cx="44" cy="60" r="6" fill="#1a2433"/><circle cx="46" cy="58" r="2.2" fill="#fff"/>
+        <circle cx="76" cy="60" r="6" fill="#1a2433"/><circle cx="78" cy="58" r="2.2" fill="#fff"/>
+        <path d="M51 74 Q60 83 69 74" fill="none" stroke="#1a2433" stroke-width="4" stroke-linecap="round"/>
+        <path d="M96 76 L112 62 L106 76 L114 76 L98 92" fill="#fff3b0" stroke="#1a2433" stroke-width="3.5" stroke-linejoin="round"/>
+      </svg>`
+    },
+    {
+      id: "02", name: "불꽃여우", type: "불꽃", rarity: "common", rLabel: "흔함", color: "#ff7a3d", weight: 20,
+      svg: `<svg viewBox="0 0 120 120" width="136" height="136">
+        <path d="M88 86 Q116 74 106 46 Q92 60 86 72 Z" fill="#ff3b4f" stroke="#1a2433" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M94 82 Q108 72 103 58 Q96 66 92 75 Z" fill="#ffd43b"/>
+        <path d="M26 44 L22 14 L50 34 Z" fill="#ff7a3d" stroke="#1a2433" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M94 44 L98 14 L70 34 Z" fill="#ff7a3d" stroke="#1a2433" stroke-width="5" stroke-linejoin="round"/>
+        <ellipse cx="60" cy="70" rx="39" ry="36" fill="#ff8f42" stroke="#1a2433" stroke-width="5"/>
+        <path d="M29 74 Q60 102 91 74 Q60 86 29 74 Z" fill="#fff3db"/>
+        <circle cx="44" cy="60" r="6" fill="#1a2433"/><circle cx="46" cy="58" r="2.2" fill="#fff"/>
+        <circle cx="76" cy="60" r="6" fill="#1a2433"/><circle cx="78" cy="58" r="2.2" fill="#fff"/>
+        <polygon points="60,67 54,74 66,74" fill="#1a2433"/>
+        <path d="M52 80 Q60 86 68 80" fill="none" stroke="#1a2433" stroke-width="3.8" stroke-linecap="round"/>
+      </svg>`
+    },
+    {
+      id: "03", name: "물방울개구리", type: "물", rarity: "common", rLabel: "흔함", color: "#3b9eff", weight: 20,
+      svg: `<svg viewBox="0 0 120 120" width="136" height="136">
+        <circle cx="38" cy="36" r="16" fill="#3b9eff" stroke="#1a2433" stroke-width="5"/>
+        <circle cx="82" cy="36" r="16" fill="#3b9eff" stroke="#1a2433" stroke-width="5"/>
+        <ellipse cx="60" cy="70" rx="44" ry="34" fill="#4db2ff" stroke="#1a2433" stroke-width="5"/>
+        <ellipse cx="60" cy="84" rx="28" ry="15" fill="#dff4ff"/>
+        <circle cx="38" cy="36" r="7" fill="#1a2433"/><circle cx="40" cy="33" r="2.4" fill="#fff"/>
+        <circle cx="82" cy="36" r="7" fill="#1a2433"/><circle cx="84" cy="33" r="2.4" fill="#fff"/>
+        <circle cx="32" cy="68" r="7" fill="#8ce0ff"/>
+        <circle cx="88" cy="68" r="7" fill="#8ce0ff"/>
+        <path d="M44 68 Q60 82 76 68" fill="none" stroke="#1a2433" stroke-width="4.5" stroke-linecap="round"/>
+        <path d="M60 12 Q67 24 60 30 Q53 24 60 12 Z" fill="#a5e3ff" stroke="#1a2433" stroke-width="3.2"/>
+      </svg>`
+    },
+    {
+      id: "04", name: "잎사귀토끼", type: "풀", rarity: "common", rLabel: "흔함", color: "#2bc46b", weight: 18,
+      svg: `<svg viewBox="0 0 120 120" width="136" height="136">
+        <path d="M42 44 Q24 8 44 8 Q56 20 50 42 Z" fill="#3bd474" stroke="#1a2433" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M78 44 Q96 8 76 8 Q64 20 70 42 Z" fill="#3bd474" stroke="#1a2433" stroke-width="5" stroke-linejoin="round"/>
+        <ellipse cx="60" cy="74" rx="37" ry="34" fill="#77e695" stroke="#1a2433" stroke-width="5"/>
+        <circle cx="45" cy="66" r="6" fill="#1a2433"/><circle cx="47" cy="64" r="2.2" fill="#fff"/>
+        <circle cx="75" cy="66" r="6" fill="#1a2433"/><circle cx="77" cy="64" r="2.2" fill="#fff"/>
+        <circle cx="33" cy="78" r="7" fill="#ff8fa3"/>
+        <circle cx="87" cy="78" r="7" fill="#ff8fa3"/>
+        <path d="M53 79 Q60 85 67 79" fill="none" stroke="#1a2433" stroke-width="4" stroke-linecap="round"/>
+      </svg>`
+    },
+    {
+      id: "05", name: "구름고양이", type: "바람", rarity: "rare", rLabel: "레어", color: "#74c0fc", weight: 9,
+      svg: `<svg viewBox="0 0 120 120" width="136" height="136">
+        <path d="M30 48 L26 22 L48 38 Z" fill="#e7f5ff" stroke="#1a2433" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M90 48 L94 22 L72 38 Z" fill="#e7f5ff" stroke="#1a2433" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M26 74 Q14 58 32 48 Q44 32 60 36 Q78 32 88 48 Q106 58 94 76 Q96 98 72 98 L46 98 Q22 98 26 74 Z" fill="#f0f9ff" stroke="#1a2433" stroke-width="5"/>
+        <circle cx="45" cy="66" r="5.5" fill="#1a2433"/><circle cx="47" cy="64" r="2" fill="#fff"/>
+        <circle cx="75" cy="66" r="5.5" fill="#1a2433"/><circle cx="77" cy="64" r="2" fill="#fff"/>
+        <path d="M54 75 L60 79 L66 75" fill="none" stroke="#1a2433" stroke-width="3.6" stroke-linecap="round"/>
+        <line x1="20" y1="68" x2="34" y2="70" stroke="#1a2433" stroke-width="3" stroke-linecap="round"/>
+        <line x1="86" y1="70" x2="100" y2="68" stroke="#1a2433" stroke-width="3" stroke-linecap="round"/>
+      </svg>`
+    },
+    {
+      id: "06", name: "용암아기룡", type: "드래곤", rarity: "rare", rLabel: "레어", color: "#ff4d6d", weight: 7,
+      svg: `<svg viewBox="0 0 120 120" width="136" height="136">
+        <path d="M40 34 L34 12 L52 28 Z" fill="#ffd43b" stroke="#1a2433" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M80 34 L86 12 L68 28 Z" fill="#ffd43b" stroke="#1a2433" stroke-width="4.5" stroke-linejoin="round"/>
+        <path d="M22 68 Q6 56 14 42 Q26 48 30 62 Z" fill="#ff9f43" stroke="#1a2433" stroke-width="4"/>
+        <path d="M98 68 Q114 56 106 42 Q94 48 90 62 Z" fill="#ff9f43" stroke="#1a2433" stroke-width="4"/>
+        <ellipse cx="60" cy="68" rx="38" ry="37" fill="#ff4d6d" stroke="#1a2433" stroke-width="5"/>
+        <ellipse cx="60" cy="84" rx="22" ry="16" fill="#ffe066"/>
+        <circle cx="44" cy="58" r="6" fill="#1a2433"/><circle cx="46" cy="56" r="2.2" fill="#fff"/>
+        <circle cx="76" cy="58" r="6" fill="#1a2433"/><circle cx="78" cy="56" r="2.2" fill="#fff"/>
+        <path d="M49 74 Q60 80 71 74" fill="none" stroke="#1a2433" stroke-width="4" stroke-linecap="round"/>
+      </svg>`
+    },
+    {
+      id: "07", name: "별빛부엉이", type: "우주", rarity: "epic", rLabel: "에픽", color: "#9b51e0", weight: 3,
+      svg: `<svg viewBox="0 0 120 120" width="136" height="136">
+        <path d="M24 68 Q8 54 18 38 Q30 48 34 62 Z" fill="#6d28d9" stroke="#1a2433" stroke-width="4.5"/>
+        <path d="M96 68 Q112 54 102 38 Q90 48 86 62 Z" fill="#6d28d9" stroke="#1a2433" stroke-width="4.5"/>
+        <ellipse cx="60" cy="68" rx="38" ry="39" fill="#8b5cf6" stroke="#1a2433" stroke-width="5"/>
+        <polygon points="60,12 64,22 74,22 66,28 69,38 60,32 51,38 54,28 46,22 56,22" fill="#ffd43b" stroke="#1a2433" stroke-width="3"/>
+        <circle cx="44" cy="58" r="11" fill="#fff" stroke="#1a2433" stroke-width="3.5"/>
+        <circle cx="76" cy="58" r="11" fill="#fff" stroke="#1a2433" stroke-width="3.5"/>
+        <circle cx="44" cy="58" r="5" fill="#1a2433"/>
+        <circle cx="76" cy="58" r="5" fill="#1a2433"/>
+        <polygon points="60,64 53,74 67,74" fill="#ff9f43" stroke="#1a2433" stroke-width="3"/>
+      </svg>`
+    },
+    {
+      id: "08", name: "황금드래곤", type: "전설", rarity: "legend", rLabel: "전설!", color: "#f59f00", weight: 1.5,
+      svg: `<svg viewBox="0 0 120 120" width="136" height="136">
+        <path d="M40 28 L46 8 L54 24 L60 6 L66 24 L74 8 L80 28 Z" fill="#ffd43b" stroke="#1a2433" stroke-width="4" stroke-linejoin="round"/>
+        <path d="M22 66 Q4 44 16 26 Q32 42 32 62 Z" fill="#ffe066" stroke="#1a2433" stroke-width="4.5"/>
+        <path d="M98 66 Q116 44 104 26 Q88 42 88 62 Z" fill="#ffe066" stroke="#1a2433" stroke-width="4.5"/>
+        <ellipse cx="60" cy="68" rx="39" ry="37" fill="#fab005" stroke="#1a2433" stroke-width="5"/>
+        <ellipse cx="60" cy="84" rx="23" ry="15" fill="#fff9db"/>
+        <circle cx="44" cy="58" r="6.5" fill="#1a2433"/><circle cx="46" cy="56" r="2.4" fill="#fff"/>
+        <circle cx="76" cy="58" r="6.5" fill="#1a2433"/><circle cx="78" cy="56" r="2.4" fill="#fff"/>
+        <circle cx="32" cy="70" r="6.5" fill="#ff7a3d"/>
+        <circle cx="88" cy="70" r="6.5" fill="#ff7a3d"/>
+        <path d="M48 74 Q60 84 72 74" fill="none" stroke="#1a2433" stroke-width="4.2" stroke-linecap="round"/>
+      </svg>`
+    }
+  ];
+
+  // Safe localStorage wrapper
+  const store = {
+    get(k, d) {
+      try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (_) { return d; }
+    },
+    set(k, v) {
+      try { localStorage.setItem(k, v); } catch (_) {}
+    },
+    del(k) {
+      try { localStorage.removeItem(k); } catch (_) {}
+    }
+  };
+  const getCount = (id) => parseInt(store.get(`ar_dex_${id}`, "0"), 10) || 0;
+  const setCount = (id, n) => store.set(`ar_dex_${id}`, String(n));
+
+  let mode = store.get("ar_mode", "easy") === "hard" ? "hard" : "easy";
+  let soundOn = store.get("ar_sound", "1") !== "0";
+  let current = MONSTERS[0];
+  let busy = false;
+  let facingMode = "environment";
+  let stream = null;
+  let cameraActive = false;
+
+  // Gyro AR tracking state
+  let gyroActive = false;
+  let baseAlpha = null;
+  let baseBeta = null;
+  let curAlpha = 0;
+  let curBeta = 0;
+  let targetOffsetDegX = 0;
+  let targetOffsetDegY = 0;
+  let wobblePhase = 0;
+  let resetArmed = false;
+  let resetTimer = null;
+
+  // Elements
+  const startOverlay = document.getElementById("startOverlay");
+  const startCameraBtn = document.getElementById("startCameraBtn");
+  const startFallbackBtn = document.getElementById("startFallbackBtn");
+  const startError = document.getElementById("startError");
+  const cameraVideo = document.getElementById("cameraVideo");
+  const bgLayer = document.getElementById("bgLayer");
+  const arDot = document.getElementById("arDot");
+  const arStatusText = document.getElementById("arStatusText");
+  const monsterWrap = document.getElementById("monsterWrap");
+  const monsterBody = document.getElementById("monsterBody");
+  const monsterName = document.getElementById("monsterName");
+  const rarityDot = document.getElementById("rarityDot");
+  const totalCaughtEl = document.getElementById("totalCaught");
+  const dexProgressEl = document.getElementById("dexProgress");
+  const throwBtn = document.getElementById("throwBtn");
+  const nextBtn = document.getElementById("nextBtn");
+  const soundBtn = document.getElementById("soundBtn");
+  const hintText = document.getElementById("hintText");
+  const modeEasy = document.getElementById("modeEasy");
+  const modeHard = document.getElementById("modeHard");
+  const camToggleBtn = document.getElementById("camToggleBtn");
+  const flipCamBtn = document.getElementById("flipCamBtn");
+  const recenterBtn = document.getElementById("recenterBtn");
+  const photoInput = document.getElementById("photoInput");
+  const dirLeft = document.getElementById("dirLeft");
+  const dirRight = document.getElementById("dirRight");
+  const toast = document.getElementById("toast");
+  const toastEmoji = document.getElementById("toastEmoji");
+  const toastTitle = document.getElementById("toastTitle");
+  const toastSub = document.getElementById("toastSub");
+  const dexBackdrop = document.getElementById("dexBackdrop");
+  const openDexBtn = document.getElementById("openDexBtn");
+  const closeDexBtn = document.getElementById("closeDexBtn");
+  const dexGrid = document.getElementById("dexGrid");
+  const dexSummary = document.getElementById("dexSummary");
+  const resetBtn = document.getElementById("resetBtn");
+
+  // Audio
+  let audioCtx = null;
+  function tone(freq, dur, type = "sine", delay = 0, vol = 0.12) {
+    if (!soundOn) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      if (!audioCtx) audioCtx = new AC();
+      const t = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + dur);
+    } catch (_) {}
+  }
+  const playThrow = () => { tone(320, 0.08, "triangle", 0, 0.12); tone(580, 0.11, "triangle", 0.06, 0.12); };
+  const playCatch = (rare) => {
+    tone(523, 0.12, "sine", 0, 0.14);
+    tone(659, 0.12, "sine", 0.09, 0.14);
+    tone(784, 0.16, "sine", 0.18, 0.15);
+    if (rare) tone(1046, 0.28, "triangle", 0.28, 0.16);
+  };
+  const playMiss = () => { tone(260, 0.14, "sawtooth", 0, 0.07); tone(190, 0.18, "sawtooth", 0.1, 0.07); };
+
+  function setStatus(live, label) {
+    arDot.classList.toggle("live", live);
+    arStatusText.textContent = label;
+    camToggleBtn.textContent = cameraActive ? "카메라 끄기" : "카메라 켜기";
+  }
+
+  function stopCamera() {
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+    }
+    cameraVideo.srcObject = null;
+    cameraVideo.classList.remove("active");
+    cameraActive = false;
+    bgLayer.classList.remove("hidden");
+    setStatus(false, gyroActive ? "센서" : "배경");
+  }
+
+  async function startCamera() {
+    startError.classList.remove("show");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showStartError("이 환경에서는 실시간 카메라 권한을 열 수 없어요. 아래 '사진/기본 배경으로 먼저 놀기'를 눌러 주세요.");
+      return false;
+    }
+    try {
+      stopCamera();
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: facingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      });
+      cameraVideo.srcObject = stream;
+      cameraVideo.classList.toggle("mirror", facingMode === "user");
+      await cameraVideo.play();
+      cameraVideo.classList.add("active");
+      bgLayer.classList.add("hidden");
+      cameraActive = true;
+      setStatus(true, "AR LIVE");
+      startOverlay.classList.add("hidden");
+      await enableGyro();
+      recenterMonster();
+      return true;
+    } catch (err) {
+      showStartError("카메라 권한이 막혀 있어요. (보안 주소 HTTPS가 필요하거나 권한이 거부됐을 수 있어요.) '사진/기본 배경'으로 바로 시작할 수 있어요.");
+      return false;
+    }
+  }
+
+  function showStartError(msg) {
+    startError.textContent = msg;
+    startError.classList.add("show");
+  }
+
+  async function enableGyro() {
+    if (typeof DeviceOrientationEvent === "undefined") return;
+    try {
+      if (typeof DeviceOrientationEvent.requestPermission === "function") {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== "granted") return;
+      }
+      if (!gyroActive) {
+        window.addEventListener("deviceorientation", onOrientation, true);
+        gyroActive = true;
+      }
+    } catch (_) {}
+  }
+
+  function angleDiff(a, b) {
+    let d = a - b;
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    return d;
+  }
+
+  function onOrientation(e) {
+    if (e.alpha === null || e.beta === null) return;
+    if (baseAlpha === null) {
+      baseAlpha = e.alpha;
+      baseBeta = e.beta;
+    }
+    curAlpha = e.alpha;
+    curBeta = e.beta;
+  }
+
+  function recenterMonster() {
+    if (gyroActive) {
+      baseAlpha = curAlpha;
+      baseBeta = curBeta;
+    }
+    targetOffsetDegX = mode === "easy" ? (Math.random() - 0.5) * 14 : (Math.random() - 0.5) * 32;
+    targetOffsetDegY = (Math.random() - 0.5) * 10;
+  }
+
+  function pickMonster() {
+    const sum = MONSTERS.reduce((a, b) => a + b.weight, 0);
+    let r = Math.random() * sum;
+    for (const m of MONSTERS) {
+      r -= m.weight;
+      if (r <= 0) return m;
+    }
+    return MONSTERS[0];
+  }
+
+  function spawnNext() {
+    current = pickMonster();
+    monsterBody.innerHTML = current.svg;
+    const scale = mode === "easy" ? 1.16 : 0.96;
+    monsterBody.style.transform = `scale(${scale})`;
+    monsterWrap.classList.remove("catching");
+    monsterName.textContent = current.name;
+    rarityDot.className = `rarity-dot r-${current.rarity}`;
+    recenterMonster();
+  }
+
+  function updateHud() {
+    let total = 0;
+    let found = 0;
+    for (const m of MONSTERS) {
+      const c = getCount(m.id);
+      total += c;
+      if (c > 0) found++;
+    }
+    totalCaughtEl.textContent = String(total);
+    dexProgressEl.textContent = `(${found}/${MONSTERS.length})`;
+    dexSummary.textContent = `${MONSTERS.length}종 중 ${found}종 발견!`;
+    modeEasy.classList.toggle("active", mode === "easy");
+    modeHard.classList.toggle("active", mode === "hard");
+    soundBtn.innerHTML = soundOn ? "소리<br>켜짐" : "소리<br>꺼짐";
+    hintText.textContent = cameraActive
+      ? (mode === "easy" ? "주원 모드: 화면 속 몬스터나 공을 톡!" : "도하 모드: 폰을 돌려 몬스터를 찾아 잡아요!")
+      : (mode === "easy" ? "주원 모드: 몬스터나 공을 톡! 누르면 잡혀요" : "도하 모드: 움직이는 친구를 타이밍 맞춰 잡아라!");
+  }
+
+  // Smooth AR positioning loop
+  let px = 50;
+  let py = 50;
+  function animateAR() {
+    wobblePhase += mode === "easy" ? 0.015 : 0.04;
+    let desiredX = 50;
+    let desiredY = 50;
+
+    if (gyroActive && baseAlpha !== null) {
+      // Parallax relative to phone turning
+      const dYaw = angleDiff(curAlpha, baseAlpha) + targetOffsetDegX;
+      const dPitch = Math.max(-40, Math.min(40, curBeta - baseBeta)) + targetOffsetDegY;
+      desiredX = 50 - dYaw * 1.65;
+      desiredY = 50 - dPitch * 1.35;
+      if (mode === "hard") {
+        desiredX += Math.sin(wobblePhase) * 14;
+        desiredY += Math.cos(wobblePhase * 0.8) * 8;
+      }
+    } else {
+      const ampX = mode === "easy" ? 12 : 26;
+      const ampY = mode === "easy" ? 7 : 16;
+      desiredX = 50 + Math.sin(wobblePhase) * ampX;
+      desiredY = 48 + Math.cos(wobblePhase * 0.7) * ampY;
+    }
+
+    px += (desiredX - px) * 0.14;
+    py += (desiredY - py) * 0.14;
+
+    const clampedY = Math.max(22, Math.min(72, py));
+    monsterWrap.style.left = `${px}%`;
+    monsterWrap.style.top = `${clampedY}%`;
+
+    // Off-screen guidance arrows
+    dirLeft.classList.toggle("show", px < 8);
+    dirRight.classList.toggle("show", px > 92);
+
+    requestAnimationFrame(animateAR);
+  }
+
+  function burstParticles(cx, cy, color) {
+    const colors = [color, "#ffd43b", "#ffffff", "#ff5b6e", "#3b9eff"];
+    for (let i = 0; i < 16; i++) {
+      const p = document.createElement("div");
+      p.className = "particle";
+      const ang = (Math.PI * 2 * i) / 16 + Math.random() * 0.2;
+      const dist = 50 + Math.random() * 75;
+      p.style.left = `${cx}px`;
+      p.style.top = `${cy}px`;
+      p.style.background = colors[i % colors.length];
+      p.style.setProperty("--dx", `${Math.cos(ang) * dist}px`);
+      p.style.setProperty("--dy", `${Math.sin(ang) * dist}px`);
+      document.body.appendChild(p);
+      setTimeout(() => p.remove(), 760);
+    }
+  }
+
+  function showToast(badge, title, sub, isCatch) {
+    toastEmoji.textContent = badge;
+    toastTitle.textContent = title;
+    toastTitle.style.color = isCatch ? "#ff3b4f" : "#4a596e";
+    toastSub.textContent = sub;
+    toast.classList.add("show");
+    setTimeout(() => toast.classList.remove("show"), 1300);
+  }
+
+  function attemptCatch() {
+    if (busy) return;
+    busy = true;
+    playThrow();
+
+    const startRect = throwBtn.getBoundingClientRect();
+    const targetRect = monsterBody.getBoundingClientRect();
+    const sx = startRect.left + startRect.width / 2;
+    const sy = startRect.top + startRect.height / 2;
+    const tx = Math.max(40, Math.min(window.innerWidth - 40, targetRect.left + targetRect.width / 2));
+    const ty = Math.max(80, Math.min(window.innerHeight - 120, targetRect.top + targetRect.height / 2));
+
+    const ball = document.createElement("div");
+    ball.className = "flying-ball";
+    ball.innerHTML = `<svg viewBox="0 0 60 60" width="56" height="56">
+      <circle cx="30" cy="30" r="27" fill="#fff" stroke="#1a2433" stroke-width="5"/>
+      <path d="M4 30 A26 26 0 0 1 56 30 Z" fill="#ff3b4f" stroke="#1a2433" stroke-width="4"/>
+      <line x1="3" y1="30" x2="57" y2="30" stroke="#1a2433" stroke-width="5"/>
+      <circle cx="30" cy="30" r="9" fill="#fff" stroke="#1a2433" stroke-width="5"/>
+    </svg>`;
+    ball.style.left = `${sx}px`;
+    ball.style.top = `${sy}px`;
+    document.body.appendChild(ball);
+
+    const anim = ball.animate([
+      { left: `${sx}px`, top: `${sy}px`, transform: "translate(-50%,-50%) scale(1) rotate(0deg)" },
+      { left: `${(sx + tx) / 2}px`, top: `${Math.min(sy, ty) - 90}px`, transform: "translate(-50%,-50%) scale(0.9) rotate(220deg)" },
+      { left: `${tx}px`, top: `${ty}px`, transform: "translate(-50%,-50%) scale(0.75) rotate(540deg)" }
+    ], { duration: 400, easing: "cubic-bezier(0.25, 0.7, 0.35, 1)" });
+
+    anim.onfinish = () => {
+      ball.remove();
+      const catchChance = mode === "easy" ? 1.0 : (current.rarity === "legend" ? 0.65 : current.rarity === "epic" ? 0.78 : 0.88);
+      if (Math.random() < catchChance) {
+        monsterWrap.classList.add("catching");
+        burstParticles(tx, ty, current.color);
+        const prev = getCount(current.id);
+        setCount(current.id, prev + 1);
+        updateHud();
+        playCatch(current.rarity === "epic" || current.rarity === "legend");
+        const isNew = prev === 0;
+        showToast(current.rarity === "legend" ? "전설 발견!" : isNew ? "NEW!" : "GREAT!", `${current.name} 잡았다!`, isNew ? "도감에 처음 등록됐어요!" : `벌써 ${prev + 1}번째 친구예요!`, true);
+        setTimeout(() => { busy = false; spawnNext(); }, 1200);
+      } else {
+        playMiss();
+        showToast("앗!", "도망갔다!", "한 번 더 던져 볼까요?", false);
+        recenterMonster();
+        setTimeout(() => { busy = false; }, 650);
+      }
+    };
+  }
+
+  function renderDex() {
+    dexGrid.innerHTML = "";
+    for (const m of MONSTERS) {
+      const c = getCount(m.id);
+      const card = document.createElement("div");
+      card.className = "dex-card" + (c === 0 ? " locked" : "");
+      card.innerHTML = `
+        <div style="width:74px;height:74px;display:flex;align-items:center;justify-content:center;">
+          ${m.svg.replace('width="136" height="136"', 'width="72" height="72"')}
+        </div>
+        <div class="dex-name">${c > 0 ? m.name : "???"}</div>
+        <div class="dex-meta">${c > 0 ? `${m.type} · ${c}번 잡음` : m.rLabel}</div>
+      `;
+      dexGrid.appendChild(card);
+    }
+  }
+
+  // Events
+  startCameraBtn.addEventListener("click", () => startCamera());
+  startFallbackBtn.addEventListener("click", () => {
+    startOverlay.classList.add("hidden");
+    setStatus(false, "배경");
+  });
+
+  camToggleBtn.addEventListener("click", () => {
+    if (cameraActive) stopCamera();
+    else startCamera();
+  });
+
+  flipCamBtn.addEventListener("click", () => {
+    facingMode = facingMode === "environment" ? "user" : "environment";
+    if (cameraActive) startCamera();
+  });
+
+  recenterBtn.addEventListener("click", () => {
+    recenterMonster();
+    showToast("짠!", "앞으로 왔어요!", "이제 바로 잡아 보세요!", true);
+  });
+
+  throwBtn.addEventListener("click", attemptCatch);
+  monsterWrap.addEventListener("click", attemptCatch);
+  nextBtn.addEventListener("click", () => {
+    if (busy) return;
+    tone(420, 0.08, "sine", 0, 0.08);
+    spawnNext();
+  });
+
+  soundBtn.addEventListener("click", () => {
+    soundOn = !soundOn;
+    store.set("ar_sound", soundOn ? "1" : "0");
+    updateHud();
+  });
+
+  modeEasy.addEventListener("click", () => {
+    mode = "easy";
+    store.set("ar_mode", "easy");
+    updateHud();
+    monsterBody.style.transform = "scale(1.16)";
+  });
+  modeHard.addEventListener("click", () => {
+    mode = "hard";
+    store.set("ar_mode", "hard");
+    updateHud();
+    monsterBody.style.transform = "scale(0.96)";
+  });
+
+  photoInput.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      stopCamera();
+      bgLayer.className = "bg-layer bg-photo";
+      bgLayer.style.backgroundImage = `url(${reader.result})`;
+      setStatus(false, "사진");
+      showToast("찰칵!", "우리집 배경 완성!", "숨어있는 친구를 잡아보세요!", true);
+    };
+    reader.readAsDataURL(file);
+  });
+
+  openDexBtn.addEventListener("click", () => {
+    renderDex();
+    dexBackdrop.classList.add("open");
+  });
+  closeDexBtn.addEventListener("click", () => dexBackdrop.classList.remove("open"));
+  dexBackdrop.addEventListener("click", (e) => {
+    if (e.target === dexBackdrop) dexBackdrop.classList.remove("open");
+  });
+
+  resetBtn.addEventListener("click", () => {
+    if (!resetArmed) {
+      resetArmed = true;
+      resetBtn.classList.add("confirming");
+      resetBtn.textContent = "진짜 지울까요?";
+      if (resetTimer) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        resetArmed = false;
+        resetBtn.classList.remove("confirming");
+        resetBtn.textContent = "기록 초기화";
+      }, 3200);
+      return;
+    }
+    for (const m of MONSTERS) store.del(`ar_dex_${m.id}`);
+    resetArmed = false;
+    resetBtn.classList.remove("confirming");
+    resetBtn.textContent = "기록 초기화";
+    updateHud();
+    renderDex();
+    showToast("초기화", "도감이 깨끗해졌어요!", "다시 모험을 시작해요!", false);
+  });
+
+  // Boot
+  updateHud();
+  spawnNext();
+  requestAnimationFrame(animateAR);
+})();
+</script>
+</body>
+</html>
