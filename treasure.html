@@ -246,6 +246,7 @@ html, body {
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
+  touch-action: pan-x;
 }
 .chip-row::-webkit-scrollbar { display: none; }
 .chip-btn {
@@ -262,6 +263,12 @@ html, body {
   cursor: pointer;
 }
 .chip-btn.active { background: var(--ink); color: #fff; }
+.chip-btn.summon-btn {
+  background: linear-gradient(180deg, #ffe066 0%, #ffb020 100%);
+  color: #3b2600;
+  box-shadow: 0 3px 12px rgba(245, 159, 0, 0.55);
+  border: 1.5px solid #fff;
+}
 .photo-label {
   flex: 0 0 auto;
   display: inline-flex;
@@ -313,6 +320,14 @@ html, body {
   transform: translate(-50%, -50%) scale(1.8);
   transition: opacity 0.35s ease, transform 0.35s ease;
 }
+.treasure-item.summoned {
+  animation: summonPop 0.6s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+@keyframes summonPop {
+  0% { transform: translate(-50%, -50%) scale(0.15); opacity: 0; }
+  55% { transform: translate(-50%, -50%) scale(1.3); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
 .treasure-label {
   margin-top: 2px;
   background: rgba(255,255,255,0.94);
@@ -351,11 +366,12 @@ html, body {
   z-index: 18;
   background: rgba(255, 212, 59, 0.95);
   color: var(--ink);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 800;
   padding: 10px 14px;
   border-radius: 999px;
   box-shadow: 0 6px 18px rgba(0,0,0,0.28);
+  white-space: nowrap;
   display: none;
   pointer-events: none;
 }
@@ -383,6 +399,16 @@ html, body {
   backdrop-filter: blur(4px);
 }
 .heat-banner.hot { background: rgba(245, 159, 0, 0.94); color: var(--ink); }
+.heat-banner.big {
+  font-size: 17px;
+  padding: 10px 20px;
+  animation: bannerPop 0.4s ease;
+}
+@keyframes bannerPop {
+  0% { transform: scale(0.82); }
+  55% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
 
 .bottom-row {
   width: 100%;
@@ -518,7 +544,7 @@ html, body {
 <div id="startOverlay" class="start-overlay">
   <span class="start-badge">360° REAL WEB AR</span>
   <h1 class="start-title">우리집 보물찾기 AR</h1>
-  <p class="start-desc">카메라로 집 안을 비추고 빙글빙글 돌려 보세요! 숨겨진 보물을 모두 찾아 톡! 누르면 열려요.</p>
+  <p class="start-desc">카메라로 집 안을 비추고 빙글빙글 돌려 보세요! 화면을 좌우로 밀어도 언제든 둘러볼 수 있어요. 숨겨진 보물을 모두 찾아 톡! 누르면 열려요.</p>
   <div class="mode-pick">
     <button id="pickEasy" class="pick-btn active" type="button">주원 모드<br><span style="font-size:12px;font-weight:600;">3개 · 시간제한 없음</span></button>
     <button id="pickHard" class="pick-btn" type="button">도하 모드<br><span style="font-size:12px;font-weight:600;">5개 · 60초 도전!</span></button>
@@ -555,6 +581,7 @@ html, body {
     <div class="chip-row">
       <button id="modeEasyBtn" class="chip-btn active" type="button">주원 모드</button>
       <button id="modeHardBtn" class="chip-btn" type="button">도하 모드</button>
+      <button id="summonBtn" class="chip-btn summon-btn" type="button">보물 불러오기</button>
       <button id="camBtn" class="chip-btn" type="button">카메라 켜기</button>
       <button id="restartBtn" class="chip-btn" type="button">다시 숨기기</button>
       <label class="photo-label" for="photoInput">우리집 사진</label>
@@ -564,8 +591,8 @@ html, body {
 
   <div id="playfield" class="playfield"></div>
 
-  <div id="arrowLeft" class="arrow-hint left">← 이쪽이에요!</div>
-  <div id="arrowRight" class="arrow-hint right">이쪽이에요! →</div>
+  <div id="arrowLeft" class="arrow-hint left">← 왼쪽으로!</div>
+  <div id="arrowRight" class="arrow-hint right">오른쪽으로! →</div>
 
   <div class="hud-bottom">
     <div id="heatBanner" class="heat-banner">주변을 돌려 보물을 찾아보세요!</div>
@@ -610,6 +637,7 @@ html, body {
   const sensorBadge = document.getElementById("sensorBadge");
   const modeEasyBtn = document.getElementById("modeEasyBtn");
   const modeHardBtn = document.getElementById("modeHardBtn");
+  const summonBtn = document.getElementById("summonBtn");
   const camBtn = document.getElementById("camBtn");
   const restartBtn = document.getElementById("restartBtn");
   const photoInput = document.getElementById("photoInput");
@@ -632,12 +660,24 @@ html, body {
   let gyroActive = false;
 
   // Virtual camera heading (degrees)
-  let heading = 0; // alpha or drag
-  let pitch = 0;
+  let heading = 0;      // gyroHeading + dragYaw, wrapped to -180..180
+  let pitch = 0;        // gyroPitch + dragPitch, clamped
+  let gyroHeading = 0;  // smoothed sensor heading relative to baseHeading
+  let gyroPitch = 0;    // smoothed sensor pitch (0 = horizon)
+  let dragYaw = 0;      // drag offset — always active, even while gyro runs
+  let dragPitch = 0;
   let baseAlpha = null;
   let baseBeta = null;
+  let baseHeading = null;
   let dragStartX = null;
   let dragStartY = null;
+  let activePointerId = null;
+  let bannerOverride = null; // { text, until, stickyUntil }
+  const DEG = Math.PI / 180;
+  const DRAG_SENS = 0.4;
+  const GYRO_SMOOTH = 0.25;
+  const GYRO_MAX_STEP = 24;
+  const ARROW_YAW = 34;
 
   let treasures = [];
   let foundCount = 0;
@@ -683,6 +723,20 @@ html, body {
     while (d > 180) d -= 360;
     while (d < -180) d += 360;
     return d;
+  }
+  function wrapDeg(d) {
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    return d;
+  }
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+  function currentHeading() {
+    return wrapDeg(gyroHeading + dragYaw);
+  }
+  function currentPitch() {
+    return clamp(gyroPitch + dragPitch, -35, 35);
   }
 
   function setMode(m) {
@@ -751,13 +805,41 @@ html, body {
   }
 
   function onOrientation(e) {
-    if (e.alpha === null || e.beta === null) return;
-    if (baseAlpha === null) {
+    if (e.alpha === null || e.alpha === undefined) return;
+    if (e.beta === null || e.beta === undefined) return;
+    const gamma = e.gamma === null || e.gamma === undefined ? 0 : e.gamma;
+    const a = e.alpha * DEG;
+    const b = e.beta * DEG;
+    const g = gamma * DEG;
+    // Device rotation matrix (Z-X'-Y''): third column = screen normal in world,
+    // so the rear camera looks along its negative.
+    const r02 = Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g);
+    const r12 = Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g);
+    const r22 = Math.cos(b) * Math.cos(g);
+    const horiz = Math.hypot(r02, r12);
+
+    // Ground-plane heading. When the camera points nearly straight down the
+    // projection shrinks, so fall back to the alpha angle there.
+    const raw = horiz > 0.15 ? Math.atan2(-r02, -r12) / DEG : wrapDeg(-e.alpha);
+    const rawPitch = clamp(Math.asin(clamp(-r22, -1, 1)) / DEG, -35, 35);
+
+    if (baseHeading === null) {
       baseAlpha = e.alpha;
       baseBeta = e.beta;
+      baseHeading = raw;
+      gyroHeading = 0;
+      gyroPitch = rawPitch;
+      return;
     }
-    heading = -angleDiff(e.alpha, baseAlpha);
-    pitch = Math.max(-35, Math.min(35, e.beta - baseBeta));
+
+    // Smooth in shortest-angle steps so ±180° wrapping and sensor jumps near
+    // beta = 90° get absorbed instead of flipping the view.
+    const rel = angleDiff(raw, baseHeading);
+    let step = angleDiff(rel, gyroHeading);
+    if (Math.abs(step) < 0.2) step = 0;
+    step = clamp(step, -GYRO_MAX_STEP, GYRO_MAX_STEP);
+    gyroHeading = wrapDeg(gyroHeading + step * GYRO_SMOOTH);
+    gyroPitch += (rawPitch - gyroPitch) * 0.15;
   }
 
   function burst(cx, cy, color) {
@@ -787,14 +869,38 @@ html, body {
     slotsEl.innerHTML = "";
     if (timerId) clearInterval(timerId);
 
+    // Re-center tracking reference ("다시 숨기기" / mode switch)
+    baseAlpha = null;
+    baseBeta = null;
+    baseHeading = null;
+    gyroHeading = 0;
+    gyroPitch = 0;
+    dragYaw = 0;
+    dragPitch = 0;
+    heading = 0;
+    pitch = 0;
+    dragStartX = null;
+    dragStartY = null;
+    activePointerId = null;
+    bannerOverride = null;
+    heatBanner.classList.remove("hot", "big");
+    heatBanner.textContent = "주변을 돌려 보물을 찾아보세요!";
+    arrowLeft.classList.remove("show");
+    arrowRight.classList.remove("show");
+    timerPill.textContent = mode === "hard" ? "60초 남음" : "자유 탐험";
+    timerPill.classList.remove("urgent");
+
     const count = mode === "easy" ? 3 : 5;
-    const spread = mode === "easy" ? 130 : 320;
+    const minYaw = mode === "easy" ? -75 : -120;
+    const maxYaw = mode === "easy" ? 75 : 120;
+    const jitter = mode === "easy" ? 14 : 12;
     treasures = [];
 
     for (let i = 0; i < count; i++) {
       const base = TREASURE_POOL[i];
-      const yaw = (i / count) * spread - spread / 2 + (Math.random() - 0.5) * 26;
-      const elPitch = (Math.random() - 0.5) * (mode === "easy" ? 14 : 28);
+      const slotYaw = count > 1 ? minYaw + ((maxYaw - minYaw) * i) / (count - 1) : 0;
+      const yaw = clamp(slotYaw + (Math.random() - 0.5) * jitter, minYaw, maxYaw);
+      const elPitch = (Math.random() - 0.5) * (mode === "easy" ? 12 : 18);
 
       const el = document.createElement("div");
       el.className = "treasure-item";
@@ -848,9 +954,44 @@ html, body {
     playFind();
     updateScoreUI();
 
+    if (foundCount < treasures.length) {
+      const h = currentHeading();
+      const next = findNearestTreasure(h, currentPitch());
+      if (next) {
+        bannerOverride = {
+          text: directionHint(angleDiff(next.yaw, h)),
+          until: performance.now() + 4500,
+          stickyUntil: 0
+        };
+      }
+    }
+
     if (foundCount >= treasures.length) {
       setTimeout(() => endGame(true), 450);
     }
+  }
+
+  function findNearestTreasure(h, p) {
+    let best = null;
+    let bestScore = Infinity;
+    for (const item of treasures) {
+      if (item.found) continue;
+      const score = Math.abs(angleDiff(item.yaw, h)) + Math.abs(item.pitch - p) * 0.3;
+      if (score < bestScore) {
+        bestScore = score;
+        best = item;
+      }
+    }
+    return best;
+  }
+
+  function directionHint(dYaw) {
+    const a = Math.abs(dYaw);
+    const side = dYaw < 0 ? "왼쪽" : "오른쪽";
+    if (a <= 15) return "바로 앞에 다음 보물이 있어요! 👀";
+    if (a <= 45) return `${side}으로 조금만 돌려 보세요!`;
+    if (a <= 100) return `${side}으로 돌려 보세요!`;
+    return `${side}으로 크게 돌려 보세요!`;
   }
 
   function endGame(win) {
@@ -872,6 +1013,9 @@ html, body {
   }
 
   function renderFrame() {
+    heading = currentHeading();
+    pitch = currentPitch();
+
     // Update radar dots
     radar.innerHTML = '<div class="radar-center"></div>';
 
@@ -882,20 +1026,21 @@ html, body {
       if (item.found) continue;
       const dYaw = angleDiff(item.yaw, heading);
       const dPitch = item.pitch - pitch;
-      const dist = Math.hypot(dYaw, dPitch);
+      const dist = Math.abs(dYaw) + Math.abs(dPitch) * 0.3;
       if (dist < nearestDist) {
         nearestDist = dist;
         nearestYaw = dYaw;
       }
 
-      // Position on screen (FOV ~ 72 deg horizontal)
+      // Screen position (FOV ~ 76 deg horizontal). Vertical stays inside the
+      // 37%..61% safe band with at most ±12% from pitch, so it never hides.
       const xPct = 50 + (dYaw / 38) * 50;
-      const yPct = 48 - (dPitch / 28) * 40;
+      const yPct = clamp(49 - dPitch * 0.45, 37, 61);
       const visible = xPct > -18 && xPct < 118;
       item.el.style.display = visible ? "flex" : "none";
       if (visible) {
         item.el.style.left = `${xPct}%`;
-        item.el.style.top = `${Math.max(18, Math.min(78, yPct))}%`;
+        item.el.style.top = `${yPct}%`;
       }
 
       // Radar dot
@@ -910,43 +1055,67 @@ html, body {
       radar.appendChild(dot);
     }
 
-    const showLeft = nearestDist > 34 && nearestYaw < 0 && foundCount < treasures.length;
-    const showRight = nearestDist > 34 && nearestYaw > 0 && foundCount < treasures.length;
-    arrowLeft.classList.toggle("show", showLeft);
-    arrowRight.classList.toggle("show", showRight);
+    const absYaw = Math.abs(nearestYaw);
+    const deg = Math.min(180, Math.round(absYaw));
+    const remaining = foundCount < treasures.length;
+    arrowLeft.textContent = `← ${deg}° 왼쪽으로!`;
+    arrowRight.textContent = `${deg}° 오른쪽으로! →`;
+    arrowLeft.classList.toggle("show", remaining && nearestYaw < -ARROW_YAW);
+    arrowRight.classList.toggle("show", remaining && nearestYaw > ARROW_YAW);
 
-    if (foundCount < treasures.length) {
-      if (nearestDist < 16) {
-        heatBanner.textContent = "🔥 코앞이에요! 화면의 보물을 톡!";
-        heatBanner.classList.add("hot");
-      } else if (nearestDist < 40) {
-        heatBanner.textContent = "✨ 아주 가까워요! 조금만 더 돌려요";
-        heatBanner.classList.add("hot");
+    if (remaining) {
+      const now = performance.now();
+      if (bannerOverride && now < bannerOverride.until && (now < bannerOverride.stickyUntil || absYaw > 15)) {
+        heatBanner.textContent = bannerOverride.text;
+        heatBanner.classList.add("hot", "big");
       } else {
-        heatBanner.textContent = gyroActive ? "폰을 좌우로 돌려 보물을 찾아보세요!" : "화면을 좌우로 밀어 둘러보세요!";
-        heatBanner.classList.remove("hot");
+        bannerOverride = null;
+        heatBanner.classList.remove("big");
+        if (absYaw < 15) {
+          heatBanner.textContent = "🔥 코앞이에요! 화면의 보물을 톡!";
+          heatBanner.classList.add("hot");
+        } else if (absYaw < ARROW_YAW) {
+          heatBanner.textContent = gyroActive ? "✨ 아주 가까워요! 조금만 더 돌리거나 밀어요" : "✨ 아주 가까워요! 조금만 더 밀어요";
+          heatBanner.classList.add("hot");
+        } else {
+          heatBanner.textContent = gyroActive ? "폰을 돌리거나 화면을 밀어 보물을 찾아보세요!" : "화면을 좌우로 밀어 둘러보세요!";
+          heatBanner.classList.remove("hot");
+        }
       }
     }
 
     requestAnimationFrame(renderFrame);
   }
 
-  // Touch drag fallback when gyro is off
+  // Drag look: works with or without gyro (adds on top of sensor heading)
   playfield.addEventListener("pointerdown", (e) => {
     if (e.target.closest(".treasure-item")) return;
+    if (activePointerId !== null) return;
+    activePointerId = e.pointerId;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
+    try { playfield.setPointerCapture(e.pointerId); } catch (_) {}
   });
   playfield.addEventListener("pointermove", (e) => {
-    if (dragStartX === null || gyroActive) return;
+    if (dragStartX === null || e.pointerId !== activePointerId) return;
     const dx = e.clientX - dragStartX;
     const dy = e.clientY - dragStartY;
-    heading -= dx * 0.35;
-    pitch = Math.max(-30, Math.min(30, pitch + dy * 0.2));
     dragStartX = e.clientX;
     dragStartY = e.clientY;
+    if (dx === 0 && dy === 0) return;
+    dragYaw = wrapDeg(dragYaw - dx * DRAG_SENS);
+    dragPitch = clamp(dragPitch + dy * 0.2, -35, 35);
   });
-  window.addEventListener("pointerup", () => { dragStartX = null; dragStartY = null; });
+  function endDrag(e) {
+    if (activePointerId === null) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== activePointerId) return;
+    activePointerId = null;
+    dragStartX = null;
+    dragStartY = null;
+  }
+  window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
+  playfield.addEventListener("lostpointercapture", endDrag);
 
   // Buttons
   pickEasy.addEventListener("click", () => setMode("easy"));
@@ -964,6 +1133,28 @@ html, body {
     else startCamera();
   });
   restartBtn.addEventListener("click", () => initGame());
+  summonBtn.addEventListener("click", () => {
+    if (gameEnded) return;
+    const h = currentHeading();
+    const p = currentPitch();
+    const target = findNearestTreasure(h, p);
+    if (!target) return;
+    target.yaw = h;
+    target.pitch = p;
+    target.el.style.display = "flex";
+    target.el.classList.remove("summoned");
+    void target.el.offsetWidth;
+    target.el.classList.add("summoned");
+    setTimeout(() => target.el.classList.remove("summoned"), 700);
+    const now = performance.now();
+    bannerOverride = {
+      text: "짠! ✨ 보물이 바로 앞에 나타났어요!",
+      until: now + 4000,
+      stickyUntil: now + 1500
+    };
+    tone(784, 0.08, "triangle", 0, 0.12);
+    tone(1046, 0.14, "sine", 0.07, 0.12);
+  });
   resAgainBtn.addEventListener("click", () => initGame());
   soundBtn.addEventListener("click", () => {
     soundOn = !soundOn;
